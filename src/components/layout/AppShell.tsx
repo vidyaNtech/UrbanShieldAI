@@ -24,6 +24,50 @@ export const AppShell: React.FC<AppShellProps> = ({
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
 
+  if (user.role === 'citizen') {
+    return (
+      <div className="app-shell-root citizen-portal-shell">
+        <div className="citizen-shell-layout">
+          <AppSidebar
+            user={user}
+            currentPath={currentPath}
+            onNavigate={onNavigate}
+            isMobileOpen={isMobileMenuOpen}
+            onCloseMobile={() => setIsMobileMenuOpen(false)}
+            onOpenProfile={() => setIsProfileModalOpen(true)}
+            onLogout={onLogout}
+          />
+
+          <div className="citizen-shell-main">
+            <AppHeader
+              user={user}
+              currentPath={currentPath}
+              onNavigate={onNavigate}
+              onLogout={onLogout}
+              onToggleMobileMenu={() => setIsMobileMenuOpen(prev => !prev)}
+              isMobileMenuOpen={isMobileMenuOpen}
+              onOpenProfile={() => setIsProfileModalOpen(true)}
+              onSwitchRoleDemo={onSwitchRoleDemo}
+            />
+
+            <main className="app-main-content" id="main-content">
+              <div className="app-content-container">
+                {children}
+              </div>
+            </main>
+          </div>
+        </div>
+
+        <UserProfileModal
+          user={user}
+          isOpen={isProfileModalOpen}
+          onClose={() => setIsProfileModalOpen(false)}
+          onLogout={onLogout}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="app-shell-root">
       {/* 1. Shared Header */}

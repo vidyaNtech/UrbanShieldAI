@@ -5,7 +5,7 @@ import { StatusBadge } from '../common/StatusBadge';
 import { LocationPickerMap } from '../report/LocationPickerMap';
 import { PhotoEvidenceUpload } from '../report/PhotoEvidenceUpload';
 import { incidentService } from '../../services/incidentService';
-import { INCIDENT_CATEGORIES, getCategoryMeta } from '../../config/incidentCategories';
+import { CITIZEN_REPORT_CATEGORIES, getCitizenReportCategoryMeta } from '../../config/incidentCategories';
 import type { 
   IncidentCategory, 
   IncidentSeverity, 
@@ -310,7 +310,7 @@ export const ReportProblemView: React.FC<ReportProblemViewProps> = ({ user, onNa
   // CONFIRMATION SCREEN
   // ==========================================
   if (submittedIncident) {
-    const catMeta = getCategoryMeta(submittedIncident.category);
+    const catMeta = getCitizenReportCategoryMeta(submittedIncident.category);
     return (
       <div className="report-success-view" style={{ maxWidth: '800px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
         <div 
@@ -748,13 +748,9 @@ export const ReportProblemView: React.FC<ReportProblemViewProps> = ({ user, onNa
                 }}
               >
                 <option value="">Select a problem category...</option>
-                {INCIDENT_CATEGORIES.map(cat => (
+                {CITIZEN_REPORT_CATEGORIES.map(cat => (
                   <option key={cat.id} value={cat.id}>
-                    {cat.id === 'other_civic'
-                      ? 'Other Civic Problem (Streetlight Failures, Public Safety, Signage)'
-                      : cat.id === 'water_stress'
-                        ? 'Water Stress / Water Supply Issues'
-                        : cat.label}
+                    {cat.label}
                   </option>
                 ))}
               </select>
@@ -766,7 +762,7 @@ export const ReportProblemView: React.FC<ReportProblemViewProps> = ({ user, onNa
                   gap: '0.75rem'
                 }}
               >
-                {INCIDENT_CATEGORIES.map(cat => {
+                {CITIZEN_REPORT_CATEGORIES.map(cat => {
                   const isSelected = category === cat.id;
                   return (
                     <button
@@ -817,7 +813,7 @@ export const ReportProblemView: React.FC<ReportProblemViewProps> = ({ user, onNa
 
               {category && (
                 <p style={{ fontSize: '0.75rem', color: 'var(--text-muted, #64748b)', marginTop: '0.5rem', marginBottom: 0 }}>
-                  {getCategoryMeta(category).description}
+                  {getCitizenReportCategoryMeta(category).description}
                 </p>
               )}
               {errors.category && (
@@ -1260,7 +1256,7 @@ export const ReportProblemView: React.FC<ReportProblemViewProps> = ({ user, onNa
                 </div>
 
                 {category && (() => {
-                  const catMeta = getCategoryMeta(category);
+                  const catMeta = getCitizenReportCategoryMeta(category);
                   return (
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.625rem', marginBottom: '0.5rem', flexWrap: 'wrap' }}>
                       <div 

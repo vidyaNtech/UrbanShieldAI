@@ -104,8 +104,103 @@ export const DEMO_PRESETS: Array<{
   }
 ];
 
+const USER_DIRECTORY_KEY = 'urbanshield_user_directory_v1';
+const ACTIVE_SESSION_KEY = 'urbanshield_active_session_v1';
+
+interface StoredDirectoryEntry {
+  id: string;
+  email: string;
+  fullName: string;
+  role: UserRole;
+  department?: string;
+  district?: string;
+  mobile?: string;
+}
+
+function hashIdentifierToUserId(identifier: string): string {
+  const normalized = identifier.toLowerCase().trim();
+  let hash = 2166136261;
+  for (let i = 0; i < normalized.length; i++) {
+    hash ^= normalized.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `usr_${(hash >>> 0).toString(36)}`;
+}
+
 class AuthService {
   private apiEndpoint = import.meta.env.VITE_AUTH_API_URL || null;
+  private memoryDirectory: Map<string, StoredDirectoryEntry> = new Map();
+  private memorySession: UserProfile | null = null;
+
+  private readDirectory(): Record<string, StoredDirectoryEntry> {
+    try {
+      const raw = localStorage.getItem(USER_DIRECTORY_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          return parsed as Record<string, StoredDirectoryEntry>;
+        }
+      }
+    } catch {
+      // Fallback to in-memory directory
+    }
+    const obj: Record<string, StoredDirectoryEntry> = {};
+    this.memoryDirectory.forEach((v, k) => {
+      obj[k] = v;
+    });
+    return obj;
+  }
+
+  private writeDirectoryEntry(entry: StoredDirectoryEntry): void {
+    const key = entry.email.toLowerCase().trim();
+    this.memoryDirectory.set(key, entry);
+    try {
+      const dir = this.readDirectory();
+      dir[key] = entry;
+      localStorage.setItem(USER_DIRECTORY_KEY, JSON.stringify(dir));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+
+  private resolveStableUser(email: string): StoredDirectoryEntry | undefined {
+    const key = email.toLowerCase().trim();
+    const dir = this.readDirectory();
+    return dir[key] || this.memoryDirectory.get(key);
+  }
+
+  public saveSession(user: UserProfile): void {
+    this.memorySession = user;
+    try {
+      localStorage.setItem(ACTIVE_SESSION_KEY, JSON.stringify(user));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  public getStoredSession(): UserProfile | null {
+    try {
+      const raw = localStorage.getItem(ACTIVE_SESSION_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as UserProfile;
+        if (parsed && typeof parsed.id === 'string' && typeof parsed.email === 'string' && parsed.role) {
+          return parsed;
+        }
+      }
+    } catch {
+      // Fallback to memory
+    }
+    return this.memorySession;
+  }
+
+  public clearSession(): void {
+    this.memorySession = null;
+    try {
+      localStorage.removeItem(ACTIVE_SESSION_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  }
 
   /**
    * Check if a live backend is configured
@@ -137,6 +232,10 @@ class AuthService {
             error: result.message || 'Authentication failed on server.',
             isPrototype: false
           };
+        }
+
+        if (result.user) {
+          this.saveSession(result.user);
         }
 
         return {
@@ -197,16 +296,33 @@ class AuthService {
       department = 'AI Telemetry Operations';
     }
 
+    const existingAccount = this.resolveStableUser(emailLower);
+    const stableId = existingAccount?.id || hashIdentifierToUserId(emailLower);
+
     const mockUser: UserProfile = {
-      id: `usr_${Math.random().toString(36).substring(2, 9)}`,
-      fullName: matchedDemo ? matchedDemo.label.split('(')[0].trim() : (data.identifier.split('@')[0] || 'Civic User'),
-      email: data.identifier,
-      role: resolvedRole,
-      department,
-      district,
+      id: stableId,
+      fullName: existingAccount?.fullName || (matchedDemo ? matchedDemo.label.split('(')[0].trim() : (data.identifier.split('@')[0] || 'Civic User')),
+      email: data.identifier.trim(),
+      mobile: existingAccount?.mobile,
+      role: existingAccount?.role || resolvedRole,
+      department: existingAccount?.department || department,
+      district: existingAccount?.district || district,
       isVerified: true,
       badgeNumber: resolvedRole !== 'citizen' ? `KA-${Math.floor(1000 + Math.random() * 9000)}` : undefined
     };
+
+    if (!existingAccount) {
+      this.writeDirectoryEntry({
+        id: mockUser.id,
+        email: mockUser.email,
+        fullName: mockUser.fullName,
+        role: mockUser.role,
+        department: mockUser.department,
+        district: mockUser.district
+      });
+    }
+
+    this.saveSession(mockUser);
 
     return {
       success: true,
@@ -235,6 +351,10 @@ class AuthService {
             isPrototype: false
           };
         }
+        if (result.user) {
+          this.saveSession(result.user);
+        }
+
         return {
           success: true,
           user: result.user,
@@ -256,16 +376,32 @@ class AuthService {
     // If user requested authority or admin, clarify in prototype response
     const roleIsProtected = data.requestedRole !== 'citizen';
 
+    const emailNormalized = data.email.toLowerCase().trim();
+    const existingAccount = this.resolveStableUser(emailNormalized);
+    const stableId = existingAccount?.id || hashIdentifierToUserId(emailNormalized);
+
     const newUser: UserProfile = {
-      id: `usr_${Math.random().toString(36).substring(2, 9)}`,
+      id: stableId,
       fullName: data.fullName,
-      email: data.email,
+      email: data.email.trim(),
       mobile: data.mobile,
       role: data.requestedRole,
       department: roleIsProtected ? 'Pending Verification by Nodal Officer' : 'Citizen Portal',
       district: 'Karnataka',
       isVerified: !roleIsProtected // Protected roles require manual verification in real lifecycle
     };
+
+    this.writeDirectoryEntry({
+      id: newUser.id,
+      email: newUser.email,
+      fullName: newUser.fullName,
+      mobile: newUser.mobile,
+      role: newUser.role,
+      department: newUser.department,
+      district: newUser.district
+    });
+
+    this.saveSession(newUser);
 
     return {
       success: true,

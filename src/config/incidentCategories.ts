@@ -108,6 +108,93 @@ export const INCIDENT_CATEGORIES: CategoryMetadata[] = [
   }
 ];
 
+export const CITIZEN_REPORT_CATEGORIES: CategoryMetadata[] = [
+  {
+    id: 'potholes',
+    label: 'Potholes',
+    iconName: 'AlertCircle',
+    color: '#D97706',
+    bgColor: '#FFFBEB',
+    borderColor: '#FDE68A',
+    description: 'Crater formations, missing asphalt patches, and surface gouges.'
+  },
+  {
+    id: 'road_damage',
+    label: 'Road Damage',
+    iconName: 'TrendingDown',
+    color: '#EA580C',
+    bgColor: '#FFF7ED',
+    borderColor: '#FED7AA',
+    description: 'Cave-ins, shoulder collapse, structural fissuring, and speed breaker decay.'
+  },
+  {
+    id: 'blocked_drainage',
+    label: 'Blocked Drainage',
+    iconName: 'Waves',
+    color: '#0284C7',
+    bgColor: '#F0F9FF',
+    borderColor: '#BAE6FD',
+    description: 'Choked stormwater drains (SWD), culvert debris, and silt accumulations.'
+  },
+  {
+    id: 'waste_accumulation',
+    label: 'Waste Accumulation',
+    iconName: 'Trash2',
+    color: '#65A30D',
+    bgColor: '#F7FEE7',
+    borderColor: '#D9F99D',
+    description: 'Illegal black spots, construction debris dumping, and overflowing municipal bins.'
+  },
+  {
+    id: 'damaged_streetlights',
+    label: 'Damaged Streetlights',
+    iconName: 'Lightbulb',
+    color: '#B45309',
+    bgColor: '#FFFBEB',
+    borderColor: '#FDE68A',
+    description: 'Non-functional street lamps, flickering lights, and damaged lighting poles.'
+  },
+  {
+    id: 'bus_stand_issues',
+    label: 'Bus Stand Issues',
+    iconName: 'Bus',
+    color: '#4338CA',
+    bgColor: '#EEF2FF',
+    borderColor: '#C7D2FE',
+    description: 'Damaged bus shelters, broken seating, missing signage, and transit stop hazards.'
+  },
+  {
+    id: 'footpath_damage',
+    label: 'Footpath Damage',
+    iconName: 'Footprints',
+    color: '#0369A1',
+    bgColor: '#F0F9FF',
+    borderColor: '#BAE6FD',
+    description: 'Broken sidewalk slabs, uneven paving, and unsafe pedestrian walkways.'
+  },
+  {
+    id: 'other_civic',
+    label: 'Other Civic Issues',
+    iconName: 'HelpCircle',
+    color: '#64748B',
+    bgColor: '#F1F5F9',
+    borderColor: '#CBD5E1',
+    description: 'General civic infrastructure defects, missing road signage, or public utility hazards.'
+  }
+];
+
+export function getCitizenReportCategoryMeta(category: IncidentCategory): CategoryMetadata {
+  return (
+    CITIZEN_REPORT_CATEGORIES.find(c => c.id === category) ||
+    INCIDENT_CATEGORIES.find(c => c.id === category) ||
+    CITIZEN_REPORT_CATEGORIES[0]
+  );
+}
+
 export function getCategoryMeta(category: IncidentCategory): CategoryMetadata {
-  return INCIDENT_CATEGORIES.find(c => c.id === category) || INCIDENT_CATEGORIES[0];
+  return (
+    INCIDENT_CATEGORIES.find(c => c.id === category) ||
+    CITIZEN_REPORT_CATEGORIES.find(c => c.id === category) ||
+    INCIDENT_CATEGORIES[0]
+  );
 }

@@ -1,0 +1,713 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// ENUMS
+// ============================================================================
+
+enum RoleCode {
+  SUPER_ADMIN
+  DEPARTMENT_MANAGER
+  EMPLOYEE
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum TaskStatus {
+  PENDING
+  IN_PROGRESS
+  SUBMITTED_FOR_APPROVAL
+  REJECTED_CORRECTION_REQUIRED
+  APPROVED_COMPLETED
+}
+
+enum RecurrenceFrequency {
+  DAILY
+  WEEKLY
+  MONTHLY
+}
+
+enum SubmissionReviewDecision {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum AttendanceStatus {
+  PRESENT
+  LATE
+  HALF_DAY
+  ABSENT
+  EXCEPTION_PENDING
+}
+
+enum AttendanceEventType {
+  CHECK_IN
+  CHECK_OUT
+  MANUAL_EXCEPTION
+  CORRECTION_REQUEST
+}
+
+enum AttendancePhotoKind {
+  CHECK_IN_SELFIE
+  CHECK_OUT_SELFIE
+}
+
+enum ConversationType {
+  DIRECT
+  TASK_THREAD
+}
+
+enum NotificationChannel {
+  IN_APP
+  EMAIL
+  WHATSAPP
+  PUSH
+}
+
+enum DeliveryStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+enum DevicePlatform {
+  ANDROID
+  IOS
+  WEB
+}
+
+// ============================================================================
+// 1-7: ORGANIZATION, BRANCHES, DEPARTMENTS, USERS, PROFILES, ROLES, SESSIONS
+// ============================================================================
+
+model Organization {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String   @db.VarChar(150)
+  code      String   @unique @db.VarChar(50)
+  timezone  String   @default("Asia/Kolkata") @db.VarChar(64)
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  branches               Branch[]
+  departments            Department[]
+  users                  User[]
+  employeeProfiles       EmployeeProfile[]
+  roles                  Role[]
+  userRoles              UserRole[]
+  userSessions           UserSession[]
+  tasks                  Task[]
+  taskAssignments        TaskAssignment[]
+  recurringSchedules     RecurringSchedule[]
+  taskSubmissions        TaskSubmission[]
+  submissionFiles        SubmissionFile[]
+  attendanceRecords      AttendanceRecord[]
+  attendanceEvents       AttendanceEvent[]
+  attendancePhotos       AttendancePhoto[]
+  conversations          Conversation[]
+  conversationMembers    ConversationMember[]
+  messages               Message[]
+  notifications          Notification[]
+  notificationDeliveries NotificationDelivery[]
+  auditLogs              AuditLog[]
+  devices                Device[]
+  otpVerifications       OtpVerification[]
+
+  @@map("organizations")
+}
+
+model Branch {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  name           String   @db.VarChar(150)
+  code           String   @db.VarChar(50)
+  address        String?  @db.Text
+  city           String?  @db.VarChar(100)
+  state          String?  @db.VarChar(100)
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  organization      Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  departments       Department[]
+  users             User[]
+  employeeProfiles  EmployeeProfile[]
+  tasks             Task[]
+  attendanceRecords AttendanceRecord[]
+  conversations     Conversation[]
+  auditLogs         AuditLog[]
+
+  @@unique([organizationId, code])
+  @@index([organizationId])
+  @@map("branches")
+}
+
+model Department {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  branchId       String?  @map("branch_id") @db.Uuid
+  name           String   @db.VarChar(150)
+  code           String   @db.VarChar(50)
+  description    String?  @db.Text
+  managerUserId  String?  @map("manager_user_id") @db.Uuid
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  organization     Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch           Branch?           @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  manager          User?             @relation("DepartmentManager", fields: [managerUserId], references: [id], onDelete: SetNull)
+  employeeProfiles EmployeeProfile[]
+  tasks            Task[]
+  taskAssignments  TaskAssignment[]
+
+  @@unique([organizationId, code])
+  @@index([organizationId, isActive])
+  @@index([branchId])
+  @@index([managerUserId])
+  @@map("departments")
+}
+
+model User {
+  id                String     @id @default(uuid()) @db.Uuid
+  organizationId    String     @map("organization_id") @db.Uuid
+  branchId          String?    @map("branch_id") @db.Uuid
+  mobileNumber      String     @unique @map("mobile_number") @db.VarChar(20)
+  email             String?    @unique @db.VarChar(255)
+  fullName          String     @map("full_name") @db.VarChar(150)
+  preferredLanguage String     @default("en") @map("preferred_language") @db.VarChar(10)
+  status            UserStatus @default(ACTIVE)
+  lastLoginAt       DateTime?  @map("last_login_at")
+  suspendedAt       DateTime?  @map("suspended_at")
+  suspensionReason  String?    @map("suspension_reason") @db.Text
+  createdAt         DateTime   @default(now()) @map("created_at")
+  updatedAt         DateTime   @updatedAt @map("updated_at")
+
+  organization              Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch                    Branch?              @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  employeeProfile           EmployeeProfile?     @relation("ProfileUser")
+  managedSubordinates       EmployeeProfile[]    @relation("ProfileManager")
+  managedDepartments        Department[]         @relation("DepartmentManager")
+  userRoles                 UserRole[]
+  sessions                  UserSession[]
+  devices                   Device[]
+  otpVerifications          OtpVerification[]
+  createdTasks              Task[]               @relation("TaskCreator")
+  recurringSchedulesCreated RecurringSchedule[]  @relation("ScheduleCreator")
+  taskAssignments           TaskAssignment[]     @relation("TaskAssignee")
+  assignedByTasks           TaskAssignment[]     @relation("TaskAssigner")
+  taskSubmissions           TaskSubmission[]     @relation("SubmissionEmployee")
+  reviewedSubmissions       TaskSubmission[]     @relation("SubmissionReviewer")
+  uploadedSubmissionFiles   SubmissionFile[]
+  attendanceRecords         AttendanceRecord[]   @relation("AttendanceEmployee")
+  reviewedAttendanceRecords AttendanceRecord[]   @relation("AttendanceReviewer")
+  attendanceEvents          AttendanceEvent[]
+  attendancePhotos          AttendancePhoto[]
+  conversationMemberships   ConversationMember[]
+  sentMessages              Message[]
+  notifications             Notification[]
+  auditLogs                 AuditLog[]
+
+  @@index([organizationId, status])
+  @@index([branchId])
+  @@map("users")
+}
+
+model EmployeeProfile {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  branchId       String?   @map("branch_id") @db.Uuid
+  userId         String    @unique @map("user_id") @db.Uuid
+  employeeCode   String    @map("employee_code") @db.VarChar(50)
+  departmentId   String?   @map("department_id") @db.Uuid
+  managerUserId  String?   @map("manager_user_id") @db.Uuid
+  designation    String    @db.VarChar(120)
+  joiningDate    DateTime  @map("joining_date") @db.Date
+  isActive       Boolean   @default(true) @map("is_active")
+  avatarObjectKey String?  @map("avatar_object_key") @db.VarChar(512)
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch       Branch?      @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  user         User         @relation("ProfileUser", fields: [userId], references: [id], onDelete: Cascade)
+  department   Department?  @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  manager      User?        @relation("ProfileManager", fields: [managerUserId], references: [id], onDelete: SetNull)
+
+  @@unique([organizationId, employeeCode])
+  @@index([organizationId, departmentId])
+  @@index([managerUserId])
+  @@map("employee_profiles")
+}
+
+model Role {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  code           RoleCode
+  name           String   @db.VarChar(100)
+  description    String?  @db.Text
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userRoles    UserRole[]
+
+  @@unique([organizationId, code])
+  @@map("roles")
+}
+
+model UserRole {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  roleId         String   @map("role_id") @db.Uuid
+  assignedBy     String?  @map("assigned_by") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role         Role         @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, roleId])
+  @@index([organizationId, roleId])
+  @@map("user_roles")
+}
+
+model UserSession {
+  id               String    @id @default(uuid()) @db.Uuid
+  organizationId   String    @map("organization_id") @db.Uuid
+  userId           String    @map("user_id") @db.Uuid
+  refreshTokenHash String    @map("refresh_token_hash") @db.VarChar(128)
+  deviceId         String?   @map("device_id") @db.Uuid
+  ipAddress        String?   @map("ip_address") @db.VarChar(64)
+  userAgent        String?   @map("user_agent") @db.VarChar(512)
+  expiresAt        DateTime  @map("expires_at")
+  revokedAt        DateTime? @map("revoked_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  device       Device?      @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+  @@map("user_sessions")
+}
+
+// ============================================================================
+// 8-12: TASKS, ASSIGNMENTS, RECURRING SCHEDULES, SUBMISSIONS & FILES
+// ============================================================================
+
+model RecurringSchedule {
+  id              String              @id @default(uuid()) @db.Uuid
+  organizationId  String              @map("organization_id") @db.Uuid
+  createdByUserId String              @map("created_by_user_id") @db.Uuid
+  frequency       RecurrenceFrequency
+  intervalCount   Int                 @default(1) @map("interval_count")
+  daysOfWeek      Int[]               @default([]) @map("days_of_week")
+  dayOfMonth      Int?                @map("day_of_month")
+  startsAt        DateTime            @map("starts_at")
+  endsAt          DateTime?           @map("ends_at")
+  nextRunAt       DateTime?           @map("next_run_at")
+  isActive        Boolean             @default(true) @map("is_active")
+  createdAt       DateTime            @default(now()) @map("created_at")
+  updatedAt       DateTime            @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdBy    User         @relation("ScheduleCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  tasks        Task[]
+
+  @@index([organizationId, isActive, nextRunAt])
+  @@map("recurring_schedules")
+}
+
+model Task {
+  id                  String       @id @default(uuid()) @db.Uuid
+  organizationId      String       @map("organization_id") @db.Uuid
+  branchId            String?      @map("branch_id") @db.Uuid
+  departmentId        String?      @map("department_id") @db.Uuid
+  createdByUserId     String       @map("created_by_user_id") @db.Uuid
+  recurringScheduleId String?      @map("recurring_schedule_id") @db.Uuid
+  title               String       @db.VarChar(255)
+  description         String       @db.Text
+  priority            TaskPriority @default(MEDIUM)
+  status              TaskStatus   @default(PENDING)
+  isRecurring         Boolean      @default(false) @map("is_recurring")
+  startDate           DateTime     @map("start_date")
+  deadlineAt          DateTime     @map("deadline_at")
+  completedAt         DateTime?    @map("completed_at")
+  isOverdue           Boolean      @default(false) @map("is_overdue")
+  attachmentKeys      Json?        @map("attachment_keys")
+  createdAt           DateTime     @default(now()) @map("created_at")
+  updatedAt           DateTime     @updatedAt @map("updated_at")
+
+  organization      Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch            Branch?            @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  department        Department?        @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  createdBy         User               @relation("TaskCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  recurringSchedule RecurringSchedule? @relation(fields: [recurringScheduleId], references: [id], onDelete: SetNull)
+  assignments       TaskAssignment[]
+  submissions       TaskSubmission[]
+  conversations     Conversation[]
+
+  @@index([organizationId, status, deadlineAt])
+  @@index([departmentId, status])
+  @@index([createdByUserId])
+  @@map("tasks")
+}
+
+model TaskAssignment {
+  id               String    @id @default(uuid()) @db.Uuid
+  organizationId   String    @map("organization_id") @db.Uuid
+  taskId           String    @map("task_id") @db.Uuid
+  assigneeUserId   String    @map("assignee_user_id") @db.Uuid
+  departmentId     String?   @map("department_id") @db.Uuid
+  assignedByUserId String    @map("assigned_by_user_id") @db.Uuid
+  isActive         Boolean   @default(true) @map("is_active")
+  assignedAt       DateTime  @default(now()) @map("assigned_at")
+  unassignedAt     DateTime? @map("unassigned_at")
+  reassignedReason String?   @map("reassigned_reason") @db.Text
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  task         Task         @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  assignee     User         @relation("TaskAssignee", fields: [assigneeUserId], references: [id], onDelete: Cascade)
+  department   Department?  @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  assignedBy   User         @relation("TaskAssigner", fields: [assignedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, assigneeUserId, isActive])
+  @@index([taskId, isActive])
+  @@index([departmentId])
+  @@map("task_assignments")
+}
+
+model TaskSubmission {
+  id               String                   @id @default(uuid()) @db.Uuid
+  organizationId   String                   @map("organization_id") @db.Uuid
+  taskId           String                   @map("task_id") @db.Uuid
+  submittedById    String                   @map("submitted_by_id") @db.Uuid
+  submissionNumber Int                      @default(1) @map("submission_number")
+  comments         String?                  @db.Text
+  reviewDecision   SubmissionReviewDecision @default(PENDING) @map("review_decision")
+  reviewedById     String?                  @map("reviewed_by_id") @db.Uuid
+  reviewedAt       DateTime?                @map("reviewed_at")
+  reviewerComments String?                  @map("reviewer_comments") @db.Text
+  createdAt        DateTime                 @default(now()) @map("created_at")
+  updatedAt        DateTime                 @updatedAt @map("updated_at")
+
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  task         Task             @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  submittedBy  User             @relation("SubmissionEmployee", fields: [submittedById], references: [id], onDelete: Cascade)
+  reviewedBy   User?            @relation("SubmissionReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  files        SubmissionFile[]
+
+  @@unique([taskId, submissionNumber])
+  @@index([organizationId, reviewDecision])
+  @@index([submittedById])
+  @@map("task_submissions")
+}
+
+model SubmissionFile {
+  id               String   @id @default(uuid()) @db.Uuid
+  organizationId   String   @map("organization_id") @db.Uuid
+  submissionId     String   @map("submission_id") @db.Uuid
+  uploadedByUserId String   @map("uploaded_by_user_id") @db.Uuid
+  originalFileName String   @map("original_file_name") @db.VarChar(255)
+  mimeType         String   @map("mime_type") @db.VarChar(128)
+  sizeBytes        BigInt   @map("size_bytes")
+  storageBucket    String   @map("storage_bucket") @db.VarChar(128)
+  objectKey        String   @unique @map("object_key") @db.VarChar(512)
+  checksumSha256   String?  @map("checksum_sha256") @db.VarChar(64)
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  submission   TaskSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  uploadedBy   User           @relation(fields: [uploadedByUserId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, submissionId])
+  @@map("submission_files")
+}
+
+// ============================================================================
+// 13-15: ATTENDANCE RECORDS, EVENTS & PRIVATE PHOTOS
+// ============================================================================
+
+model AttendanceRecord {
+  id                    String           @id @default(uuid()) @db.Uuid
+  organizationId        String           @map("organization_id") @db.Uuid
+  branchId              String?          @map("branch_id") @db.Uuid
+  userId                String           @map("user_id") @db.Uuid
+  attendanceDate        DateTime         @map("attendance_date") @db.Date
+  checkInAt             DateTime?        @map("check_in_at")
+  checkOutAt            DateTime?        @map("check_out_at")
+  workingMinutes        Int              @default(0) @map("working_minutes")
+  isLate                Boolean          @default(false) @map("is_late")
+  status                AttendanceStatus @default(PRESENT)
+  correctionRequested   Boolean          @default(false) @map("correction_requested")
+  correctionReason      String?          @map("correction_reason") @db.Text
+  reviewedById          String?          @map("reviewed_by_id") @db.Uuid
+  reviewedAt            DateTime?        @map("reviewed_at")
+  adminReviewNotes      String?          @map("admin_review_notes") @db.Text
+  createdAt             DateTime         @default(now()) @map("created_at")
+  updatedAt             DateTime         @updatedAt @map("updated_at")
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch       Branch?           @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  user         User              @relation("AttendanceEmployee", fields: [userId], references: [id], onDelete: Cascade)
+  reviewedBy   User?             @relation("AttendanceReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  events       AttendanceEvent[]
+  photos       AttendancePhoto[]
+
+  @@unique([userId, attendanceDate])
+  @@index([organizationId, attendanceDate, status])
+  @@map("attendance_records")
+}
+
+model AttendanceEvent {
+  id                  String              @id @default(uuid()) @db.Uuid
+  organizationId      String              @map("organization_id") @db.Uuid
+  attendanceRecordId  String              @map("attendance_record_id") @db.Uuid
+  userId              String              @map("user_id") @db.Uuid
+  eventType           AttendanceEventType @map("event_type")
+  occurredAt          DateTime            @map("occurred_at")
+  latitude            Decimal?            @db.Decimal(10, 7)
+  longitude           Decimal?            @db.Decimal(10, 7)
+  gpsAccuracyMeters   Float?              @map("gps_accuracy_meters")
+  isManualException   Boolean             @default(false) @map("is_manual_exception")
+  manualExceptionNote String?             @map("manual_exception_note") @db.Text
+  createdAt           DateTime            @default(now()) @map("created_at")
+
+  organization     Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  attendanceRecord AttendanceRecord @relation(fields: [attendanceRecordId], references: [id], onDelete: Cascade)
+  user             User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, attendanceRecordId])
+  @@index([userId, occurredAt])
+  @@map("attendance_events")
+}
+
+model AttendancePhoto {
+  id                 String              @id @default(uuid()) @db.Uuid
+  organizationId     String              @map("organization_id") @db.Uuid
+  attendanceRecordId String              @map("attendance_record_id") @db.Uuid
+  userId             String              @map("user_id") @db.Uuid
+  kind               AttendancePhotoKind
+  storageBucket      String              @map("storage_bucket") @db.VarChar(128)
+  objectKey          String              @unique @map("object_key") @db.VarChar(512)
+  mimeType           String              @map("mime_type") @db.VarChar(128)
+  sizeBytes          BigInt              @map("size_bytes")
+  capturedAt         DateTime            @map("captured_at")
+  createdAt          DateTime            @default(now()) @map("created_at")
+
+  organization     Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  attendanceRecord AttendanceRecord @relation(fields: [attendanceRecordId], references: [id], onDelete: Cascade)
+  user             User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, attendanceRecordId])
+  @@map("attendance_photos")
+}
+
+// ============================================================================
+// 16-18: INTERNAL CHAT (CONVERSATIONS, MEMBERS, MESSAGES)
+// ============================================================================
+
+model Conversation {
+  id             String           @id @default(uuid()) @db.Uuid
+  organizationId String           @map("organization_id") @db.Uuid
+  branchId       String?          @map("branch_id") @db.Uuid
+  type           ConversationType
+  taskId         String?          @map("task_id") @db.Uuid
+  title          String?          @db.VarChar(200)
+  createdAt      DateTime         @default(now()) @map("created_at")
+  updatedAt      DateTime         @updatedAt @map("updated_at")
+
+  organization Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch       Branch?              @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  task         Task?                @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  members      ConversationMember[]
+  messages     Message[]
+
+  @@index([organizationId, type])
+  @@index([taskId])
+  @@map("conversations")
+}
+
+model ConversationMember {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  conversationId String    @map("conversation_id") @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  joinedAt       DateTime  @default(now()) @map("joined_at")
+  lastReadAt     DateTime? @map("last_read_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, userId])
+  @@index([userId])
+  @@map("conversation_members")
+}
+
+model Message {
+  id                    String   @id @default(uuid()) @db.Uuid
+  organizationId        String   @map("organization_id") @db.Uuid
+  conversationId        String   @map("conversation_id") @db.Uuid
+  senderUserId          String   @map("sender_user_id") @db.Uuid
+  body                  String?  @db.Text
+  attachmentObjectKey   String?  @map("attachment_object_key") @db.VarChar(512)
+  attachmentMimeType    String?  @map("attachment_mime_type") @db.VarChar(128)
+  attachmentFileName    String?  @map("attachment_file_name") @db.VarChar(255)
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User         @relation(fields: [senderUserId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+  @@index([senderUserId])
+  @@map("messages")
+}
+
+// ============================================================================
+// 19-20: NOTIFICATIONS & MULTI-CHANNEL DELIVERY LOGS
+// ============================================================================
+
+model Notification {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  type           String    @db.VarChar(100)
+  title          String    @db.VarChar(200)
+  body           String    @db.Text
+  referenceType  String?   @map("reference_type") @db.VarChar(64)
+  referenceId    String?   @map("reference_id") @db.Uuid
+  readAt         DateTime? @map("read_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  organization Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deliveries   NotificationDelivery[]
+
+  @@index([userId, readAt, createdAt])
+  @@index([organizationId, type])
+  @@map("notifications")
+}
+
+model NotificationDelivery {
+  id                String              @id @default(uuid()) @db.Uuid
+  organizationId    String              @map("organization_id") @db.Uuid
+  notificationId    String              @map("notification_id") @db.Uuid
+  channel           NotificationChannel
+  providerName      String              @map("provider_name") @db.VarChar(100)
+  recipientAddress  String              @map("recipient_address") @db.VarChar(255)
+  status            DeliveryStatus      @default(PENDING)
+  providerMessageId String?             @map("provider_message_id") @db.VarChar(255)
+  errorMessage      String?             @map("error_message") @db.Text
+  sentAt            DateTime?           @map("sent_at")
+  createdAt         DateTime            @default(now()) @map("created_at")
+  updatedAt         DateTime            @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  notification Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+
+  @@index([notificationId, channel, status])
+  @@index([organizationId, createdAt])
+  @@map("notification_deliveries")
+}
+
+// ============================================================================
+// 21-24: AUDIT LOGS, REGISTERED DEVICES, OTP VERIFICATIONS (HASHED ONLY)
+// ============================================================================
+
+model AuditLog {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  branchId       String?  @map("branch_id") @db.Uuid
+  actorUserId    String?  @map("actor_user_id") @db.Uuid
+  action         String   @db.VarChar(120)
+  resourceType   String   @map("resource_type") @db.VarChar(80)
+  resourceId     String?  @map("resource_id") @db.VarChar(128)
+  outcome        String   @default("SUCCESS") @db.VarChar(32)
+  ipAddress      String?  @map("ip_address") @db.VarChar(64)
+  userAgent      String?  @map("user_agent") @db.VarChar(512)
+  metadata       Json?
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch       Branch?      @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  actor        User?        @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt])
+  @@index([actorUserId, action])
+  @@index([resourceType, resourceId])
+  @@map("audit_logs")
+}
+
+model Device {
+  id             String         @id @default(uuid()) @db.Uuid
+  organizationId String         @map("organization_id") @db.Uuid
+  userId         String         @map("user_id") @db.Uuid
+  platform       DevicePlatform
+  deviceToken    String?        @map("device_token") @db.VarChar(512)
+  deviceLabel    String?        @map("device_label") @db.VarChar(120)
+  appVersion     String?        @map("app_version") @db.VarChar(32)
+  lastSeenAt     DateTime       @default(now()) @map("last_seen_at")
+  isActive       Boolean        @default(true) @map("is_active")
+  createdAt      DateTime       @default(now()) @map("created_at")
+  updatedAt      DateTime       @updatedAt @map("updated_at")
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sessions     UserSession[]
+
+  @@index([userId, isActive])
+  @@index([organizationId])
+  @@map("devices")
+}
+
+model OtpVerification {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  userId         String?   @map("user_id") @db.Uuid
+  mobileNumber   String    @map("mobile_number") @db.VarChar(20)
+  otpHash        String    @map("otp_hash") @db.VarChar(128)
+  otpSalt        String    @map("otp_salt") @db.VarChar(64)
+  purpose        String    @default("LOGIN") @db.VarChar(32)
+  attemptCount   Int       @default(0) @map("attempt_count")
+  maxAttempts    Int       @default(5) @map("max_attempts")
+  expiresAt      DateTime  @map("expires_at")
+  consumedAt     DateTime? @map("consumed_at")
+  lockedAt       DateTime? @map("locked_at")
+  ipAddress      String?   @map("ip_address") @db.VarChar(64)
+  userAgent      String?   @map("user_agent") @db.VarChar(512)
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([mobileNumber, createdAt])
+  @@index([organizationId, expiresAt])
+  @@map("otp_verifications")
+}

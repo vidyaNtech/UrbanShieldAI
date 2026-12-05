@@ -34,6 +34,13 @@ const vite = await createServer({
 });
 
 const { incidentService, getStatusDisplayName } = await vite.ssrLoadModule('/src/services/incidentService.ts');
+const {
+  CITIZEN_REPORT_CATEGORIES,
+  INCIDENT_CATEGORIES,
+  getCitizenReportCategoryMeta,
+  getCategoryMeta
+} = await vite.ssrLoadModule('/src/config/incidentCategories.ts');
+const { mapIncidentToCitizenCategory } = await vite.ssrLoadModule('/src/config/citizenCategories.ts');
 
 let passed = 0;
 let failed = 0;
@@ -241,6 +248,46 @@ test('13. Existing incident lifecycle behavior remains unchanged for submitted r
   assert(inc.status === 'resolution_submitted');
   incidentService.verifyResolution({ incidentId: inc.id, verifiedBy: 'Auditor', verificationNotes: 'Verified' });
   assert(inc.status === 'resolved');
+});
+
+test('14. Citizen Report a Problem exposes exact 8 civic categories and excludes removed ones', () => {
+  assert(CITIZEN_REPORT_CATEGORIES.length === 8, `Expected 8 categories, got ${CITIZEN_REPORT_CATEGORIES.length}`);
+  const expectedLabels = [
+    'Potholes',
+    'Road Damage',
+    'Blocked Drainage',
+    'Waste Accumulation',
+    'Damaged Streetlights',
+    'Bus Stand Issues',
+    'Footpath Damage',
+    'Other Civic Issues'
+  ];
+  const actualLabels = CITIZEN_REPORT_CATEGORIES.map(c => c.label);
+  expectedLabels.forEach((lbl, idx) => {
+    assert(actualLabels[idx] === lbl, `Expected "${lbl}" at index ${idx}, got "${actualLabels[idx]}"`);
+  });
+
+  const ids = CITIZEN_REPORT_CATEGORIES.map(c => c.id);
+  assert(!ids.includes('flooding_waterlogging'));
+  assert(!ids.includes('extreme_heat'));
+  assert(!ids.includes('water_stress'));
+  assert(!ids.includes('environmental_risks'));
+
+  // Submit & verify each of the 8 Citizen categories
+  for (const cat of CITIZEN_REPORT_CATEGORIES) {
+    const created = incidentService.createReport(validInput({ category: cat.id, title: `Report for ${cat.label}` }));
+    assert(created.category === cat.id, `Saved category mismatch for ${cat.id}`);
+    assert(getCitizenReportCategoryMeta(created.category).label === cat.label);
+    assert(getCategoryMeta(created.category).id === cat.id);
+    assert(Boolean(mapIncidentToCitizenCategory(created).id));
+  }
+
+  // Older/shared Authority categories remain intact
+  assert(INCIDENT_CATEGORIES.length === 10);
+  assert(getCategoryMeta('flooding_waterlogging').id === 'flooding_waterlogging');
+  assert(getCategoryMeta('extreme_heat').id === 'extreme_heat');
+  assert(getCategoryMeta('water_stress').id === 'water_stress');
+  assert(getCategoryMeta('environmental_risks').id === 'environmental_risks');
 });
 
 await vite.close();

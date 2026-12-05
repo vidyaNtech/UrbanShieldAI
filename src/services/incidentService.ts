@@ -210,9 +210,17 @@ const FURTHER_WORK_STATUSES: IncidentStatus[] = [
 class IncidentService {
   private incidents: UrbanIncident[] = [];
   private listeners: Set<() => void> = new Set();
+  private lastSerialized: string | null = null;
 
   constructor() {
     this.loadFromStorage();
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('storage', (e: StorageEvent) => {
+        if (e.key === STORAGE_KEY) {
+          this.syncFromStorage();
+        }
+      });
+    }
   }
 
   /**
@@ -351,6 +359,7 @@ class IncidentService {
       if (stored) {
         const parsed = JSON.parse(stored);
         if (Array.isArray(parsed) && parsed.length > 0) {
+          this.lastSerialized = stored;
           this.incidents = parsed.map((item: UrbanIncident) => {
             const history = this.ensureHistory(item);
             return {
@@ -375,9 +384,34 @@ class IncidentService {
     this.saveToStorage();
   }
 
+  /**
+   * Reload incidents from localStorage if modified externally (e.g. another tab)
+   * so client views never hold stale status data.
+   */
+  public syncFromStorage(): void {
+    try {
+      const stored = localStorage.getItem(STORAGE_KEY);
+      if (stored && stored !== this.lastSerialized) {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          this.lastSerialized = stored;
+          this.incidents = parsed.map((item: UrbanIncident) => ({
+            ...item,
+            history: this.ensureHistory(item)
+          }));
+          this.notifyListeners();
+        }
+      }
+    } catch {
+      // Ignore storage read errors
+    }
+  }
+
   private saveToStorage(): void {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.incidents));
+      const serialized = JSON.stringify(this.incidents);
+      this.lastSerialized = serialized;
+      localStorage.setItem(STORAGE_KEY, serialized);
     } catch {
       // Ignore quota errors in constrained environments
     }
@@ -464,17 +498,47 @@ class IncidentService {
   }
 
   /**
-   * Get reports submitted by citizen
+   * Get reports owned strictly by the authenticated user's unique ID (userId).
+   */
+  public getReportsByUserId(userId?: string): UrbanIncident[] {
+    if (!userId || !userId.trim()) return [];
+    const normalizedId = userId.trim();
+    return this.incidents.filter(
+      inc => Boolean(inc.reportedByUserId && inc.reportedByUserId === normalizedId)
+    );
+  }
+
+  /**
+   * Get reports submitted specifically by the authenticated citizen
+   * (strict identity match only — never falls back to shared mock citizen telemetry).
+   */
+  public getStrictCitizenReports(userId?: string, userEmail?: string): UrbanIncident[] {
+    if (!userId && !userEmail) return [];
+    const emailLower = userEmail?.toLowerCase().trim();
+    return this.incidents.filter(inc => {
+      const matchId = Boolean(userId && inc.reportedByUserId && inc.reportedByUserId === userId);
+      const matchEmail = Boolean(
+        emailLower && inc.reportedByUserEmail && inc.reportedByUserEmail.toLowerCase() === emailLower
+      );
+      return matchId || matchEmail;
+    });
+  }
+
+  /**
+   * Get reports submitted by citizen (strictly scoped to caller's userId or email identifier;
+   * never falls back to returning other citizens' reports).
    */
   public getMyReports(userIdentifier?: string): UrbanIncident[] {
+    if (!userIdentifier || !userIdentifier.trim()) return [];
+    const trimmed = userIdentifier.trim();
+    const isEmailLookup = trimmed.includes('@');
     return this.incidents.filter(inc => {
-      if (userIdentifier) {
-        const matchId = inc.reportedByUserId && inc.reportedByUserId === userIdentifier;
-        const matchEmail = inc.reportedByUserEmail && inc.reportedByUserEmail.toLowerCase() === userIdentifier.toLowerCase();
-        if (matchId || matchEmail) return true;
+      if (isEmailLookup) {
+        return Boolean(
+          inc.reportedByUserEmail && inc.reportedByUserEmail.toLowerCase() === trimmed.toLowerCase()
+        );
       }
-      // Include any report submitted via citizen portal telemetry or marked with citizenReportedSeverity
-      return inc.dataSource.includes('Citizen') || inc.citizenReportedSeverity !== undefined;
+      return Boolean(inc.reportedByUserId && inc.reportedByUserId === trimmed);
     });
   }
 
