@@ -210,9 +210,17 @@ const FURTHER_WORK_STATUSES: IncidentStatus[] = [
 class IncidentService {
   private incidents: UrbanIncident[] = [];
   private listeners: Set<() => void> = new Set();
+  private lastSerialized: string | null = null;
 
   constructor() {
     this.loadFromStorage();
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('storage', (e: StorageEvent) => {
+        if (e.key === STORAGE_KEY) {
+          this.syncFromStorage();
+        }
+      });
+    }
   }
 
   /**
@@ -351,6 +359,7 @@ class IncidentService {
       if (stored) {
         const parsed = JSON.parse(stored);
         if (Array.isArray(parsed) && parsed.length > 0) {
+          this.lastSerialized = stored;
           this.incidents = parsed.map((item: UrbanIncident) => {
             const history = this.ensureHistory(item);
             return {
@@ -375,9 +384,34 @@ class IncidentService {
     this.saveToStorage();
   }
 
+  /**
+   * Reload incidents from localStorage if modified externally (e.g. another tab)
+   * so client views never hold stale status data.
+   */
+  public syncFromStorage(): void {
+    try {
+      const stored = localStorage.getItem(STORAGE_KEY);
+      if (stored && stored !== this.lastSerialized) {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          this.lastSerialized = stored;
+          this.incidents = parsed.map((item: UrbanIncident) => ({
+            ...item,
+            history: this.ensureHistory(item)
+          }));
+          this.notifyListeners();
+        }
+      }
+    } catch {
+      // Ignore storage read errors
+    }
+  }
+
   private saveToStorage(): void {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.incidents));
+      const serialized = JSON.stringify(this.incidents);
+      this.lastSerialized = serialized;
+      localStorage.setItem(STORAGE_KEY, serialized);
     } catch {
       // Ignore quota errors in constrained environments
     }
@@ -464,17 +498,47 @@ class IncidentService {
   }
 
   /**
-   * Get reports submitted by citizen
+   * Get reports owned strictly by the authenticated user's unique ID (userId).
+   */
+  public getReportsByUserId(userId?: string): UrbanIncident[] {
+    if (!userId || !userId.trim()) return [];
+    const normalizedId = userId.trim();
+    return this.incidents.filter(
+      inc => Boolean(inc.reportedByUserId && inc.reportedByUserId === normalizedId)
+    );
+  }
+
+  /**
+   * Get reports submitted specifically by the authenticated citizen
+   * (strict identity match only — never falls back to shared mock citizen telemetry).
+   */
+  public getStrictCitizenReports(userId?: string, userEmail?: string): UrbanIncident[] {
+    if (!userId && !userEmail) return [];
+    const emailLower = userEmail?.toLowerCase().trim();
+    return this.incidents.filter(inc => {
+      const matchId = Boolean(userId && inc.reportedByUserId && inc.reportedByUserId === userId);
+      const matchEmail = Boolean(
+        emailLower && inc.reportedByUserEmail && inc.reportedByUserEmail.toLowerCase() === emailLower
+      );
+      return matchId || matchEmail;
+    });
+  }
+
+  /**
+   * Get reports submitted by citizen (strictly scoped to caller's userId or email identifier;
+   * never falls back to returning other citizens' reports).
    */
   public getMyReports(userIdentifier?: string): UrbanIncident[] {
+    if (!userIdentifier || !userIdentifier.trim()) return [];
+    const trimmed = userIdentifier.trim();
+    const isEmailLookup = trimmed.includes('@');
     return this.incidents.filter(inc => {
-      if (userIdentifier) {
-        const matchId = inc.reportedByUserId && inc.reportedByUserId === userIdentifier;
-        const matchEmail = inc.reportedByUserEmail && inc.reportedByUserEmail.toLowerCase() === userIdentifier.toLowerCase();
-        if (matchId || matchEmail) return true;
+      if (isEmailLookup) {
+        return Boolean(
+          inc.reportedByUserEmail && inc.reportedByUserEmail.toLowerCase() === trimmed.toLowerCase()
+        );
       }
-      // Include any report submitted via citizen portal telemetry or marked with citizenReportedSeverity
-      return inc.dataSource.includes('Citizen') || inc.citizenReportedSeverity !== undefined;
+      return Boolean(inc.reportedByUserId && inc.reportedByUserId === trimmed);
     });
   }
 
@@ -901,6 +965,34 @@ class IncidentService {
    * Create and persist a new citizen problem report
    */
   public createReport(input: CitizenProblemReportInput): UrbanIncident {
+    if (!input.category) {
+      throw new Error('Problem category is required.');
+    }
+
+    if (!input.title || !input.title.trim()) {
+      throw new Error('Problem title is required.');
+    }
+
+    if (!input.description || !input.description.trim()) {
+      throw new Error('Detailed problem description is required.');
+    }
+
+    const photos = input.photos || [];
+    if (photos.length > 5) {
+      throw new Error('Maximum of 5 photographs allowed per report.');
+    }
+
+    const seenPhotoUrls = new Set<string>();
+    for (const photo of photos) {
+      if (!photo.dataUrl || !photo.dataUrl.trim()) {
+        throw new Error(`Photograph "${photo.name || 'unnamed'}" contains empty image data.`);
+      }
+      if (seenPhotoUrls.has(photo.dataUrl)) {
+        throw new Error(`Duplicate photograph detected: "${photo.name || 'unnamed'}".`);
+      }
+      seenPhotoUrls.add(photo.dataUrl);
+    }
+
     // Geographic validation: Coordinates must be valid numbers within Karnataka's geographical bounds
     // Karnataka latitude: ~11.5°N to 18.5°N, longitude: ~74.0°E to 78.6°E
     if (typeof input.latitude !== 'number' || isNaN(input.latitude) ||
@@ -983,6 +1075,11 @@ class IncidentService {
     const lng = input.longitude;
 
     const nowIso = new Date().toISOString();
+    const parsedReportedAt = input.reportedAt ? new Date(input.reportedAt) : null;
+    const reportedAtIso = parsedReportedAt && !isNaN(parsedReportedAt.getTime())
+      ? parsedReportedAt.toISOString()
+      : nowIso;
+    const trimmedAdditionalNotes = input.additionalNotes?.trim() || undefined;
 
     const initialHistory: IncidentHistoryEvent[] = [
       {
@@ -992,14 +1089,14 @@ class IncidentService {
         action: 'Citizen Incident Report Submitted',
         actorRole: 'citizen',
         actorName: input.reportedByUserName || 'Citizen Reporter',
-        timestamp: nowIso,
-        notes: `Report submitted for ${input.area}, ${input.cityOrTown}. Observed severity: ${input.observedSeverity.toUpperCase()}. Evidence photos: ${input.photos.length}.`
+        timestamp: reportedAtIso,
+        notes: `Report submitted for ${input.area}, ${input.cityOrTown}. Observed severity: ${input.observedSeverity.toUpperCase()}. Evidence photos: ${photos.length}.${trimmedAdditionalNotes ? ` Additional notes: ${trimmedAdditionalNotes}` : ''}`
       }
     ];
 
     const newIncident: UrbanIncident = {
       id: incidentId,
-      title: input.title,
+      title: input.title.trim(),
       category: input.category,
       severity: input.observedSeverity,
       // Initial status: "Submitted — Awaiting Verification"
@@ -1007,21 +1104,22 @@ class IncidentService {
       latitude: lat,
       longitude: lng,
       district: matchedDistrict ? matchedDistrict.name : input.district,
-      cityOrTown: input.cityOrTown,
-      area: input.area,
-      landmark: input.landmark,
-      description: input.description,
-      reportedAt: nowIso,
+      cityOrTown: input.cityOrTown.trim(),
+      area: input.area.trim(),
+      landmark: input.landmark?.trim() || undefined,
+      description: input.description.trim(),
+      reportedAt: reportedAtIso,
       updatedAt: nowIso,
       reportCount: 1,
       reportedByRole: 'citizen',
       dataSource: 'Citizen Response App (Verified Submission)',
       verificationStatus: 'unverified',
-      imageUrls: input.photos.map(p => p.dataUrl),
-      evidencePhotos: input.photos,
+      imageUrls: photos.map(p => p.dataUrl),
+      evidencePhotos: photos,
       citizenReportedSeverity: input.observedSeverity,
       safetyIndicators: input.safetyIndicators,
       firstObserved: input.firstObserved,
+      additionalNotes: trimmedAdditionalNotes,
       reportedByUserId: input.reportedByUserId,
       reportedByUserName: input.reportedByUserName,
       reportedByUserEmail: input.reportedByUserEmail,

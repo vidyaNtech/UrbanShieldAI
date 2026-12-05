@@ -8,6 +8,9 @@ export type IncidentCategory =
   | 'road_damage'
   | 'blocked_drainage'
   | 'waste_accumulation'
+  | 'damaged_streetlights'
+  | 'bus_stand_issues'
+  | 'footpath_damage'
   | 'flooding_waterlogging'
   | 'extreme_heat'
   | 'water_stress'
@@ -52,7 +55,9 @@ export interface CitizenProblemReportInput {
   title: string;
   description: string;
   observedSeverity: IncidentSeverity;
+  reportedAt?: string;
   firstObserved?: string;
+  additionalNotes?: string;
   safetyIndicators: SafetyHazardIndicator[];
   
   // Location
@@ -100,6 +105,7 @@ export interface UrbanIncident {
   citizenReportedSeverity?: IncidentSeverity;
   safetyIndicators?: SafetyHazardIndicator[];
   firstObserved?: string;
+  additionalNotes?: string;
   reportedByUserId?: string;
   reportedByUserName?: string;
   reportedByUserEmail?: string;

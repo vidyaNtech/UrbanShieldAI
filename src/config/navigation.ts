@@ -106,7 +106,7 @@ export const ROLE_SIDEBAR_NAV: Record<UserRole, { sectionTitle: string; items: N
       },
       {
         id: 'cit-ask-ai',
-        label: 'Ask UrbanShield',
+        label: 'Ask UrbanShield AI',
         path: '#/citizen/ask-urbanshield',
         iconName: 'Bot',
         badge: 'AI Assistant',

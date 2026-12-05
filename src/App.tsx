@@ -8,6 +8,9 @@ import { OverviewDashboardView } from './components/views/OverviewDashboardView'
 import { LiveRiskMapView } from './components/views/LiveRiskMapView';
 import { IncidentDetailView } from './components/views/IncidentDetailView';
 import { ReportProblemView } from './components/views/ReportProblemView';
+import { CitizenCommunityIssuesView } from './components/views/CitizenCommunityIssuesView';
+import { CitizenAlertsView } from './components/views/CitizenAlertsView';
+import { CitizenMyImpactView } from './components/views/CitizenMyImpactView';
 import { MyReportsView } from './components/views/MyReportsView';
 import { TriageQueueView } from './components/views/TriageQueueView';
 import { ResolutionTrackingView } from './components/views/ResolutionTrackingView';
@@ -15,11 +18,14 @@ import { EnvironmentalIntelligenceView } from './components/views/EnvironmentalI
 import { PlaceholderPage } from './components/common/PlaceholderPage';
 import { NotFoundPage } from './components/common/NotFoundPage';
 import { findNavItemByPath } from './config/navigation';
+import { authService } from './services/authService';
 import type { AuthMode, UserProfile, UserRole } from './types/auth';
 
 export const App: React.FC = () => {
   const [authMode, setAuthMode] = useState<AuthMode>('login');
-  const [authenticatedUser, setAuthenticatedUser] = useState<UserProfile | null>(null);
+  const [authenticatedUser, setAuthenticatedUser] = useState<UserProfile | null>(() =>
+    authService.getStoredSession()
+  );
   const [currentPath, setCurrentPath] = useState<string>(() => window.location.hash || '#/overview');
 
   // Synchronize hash routing with state
@@ -39,6 +45,7 @@ export const App: React.FC = () => {
   };
 
   const handleAuthSuccess = (user: UserProfile) => {
+    authService.saveSession(user);
     setAuthenticatedUser(user);
     const initialRoute = '#/overview';
     window.location.hash = initialRoute;
@@ -46,6 +53,7 @@ export const App: React.FC = () => {
   };
 
   const handleSignOut = () => {
+    authService.clearSession();
     setAuthenticatedUser(null);
     setAuthMode('login');
     window.location.hash = '';
@@ -69,13 +77,15 @@ export const App: React.FC = () => {
       badgeNumber = badgeNumber || 'KA-KDMA-001';
     }
 
-    setAuthenticatedUser({
+    const updatedUser: UserProfile = {
       ...authenticatedUser,
       role,
       department,
       district,
       badgeNumber
-    });
+    };
+    authService.saveSession(updatedUser);
+    setAuthenticatedUser(updatedUser);
   };
 
   // Render Authenticated Shell Experience
@@ -100,7 +110,22 @@ export const App: React.FC = () => {
       currentPath === '#/report-problem' || 
       currentPath === '#/report';
 
-    // 4. Citizen My Reports Route
+    // 4. Citizen Community Issues Route
+    const isCommunityIssuesRoute =
+      authenticatedUser.role === 'citizen' &&
+      (currentPath === '#/citizen/community-issues' || currentPath.startsWith('#/citizen/community-issues?'));
+
+    // 4b. Citizen Alerts Route
+    const isCitizenAlertsRoute =
+      authenticatedUser.role === 'citizen' &&
+      (currentPath === '#/citizen/alerts' || currentPath.startsWith('#/citizen/alerts?'));
+
+    // 4c. Citizen My Impact Route
+    const isCitizenMyImpactRoute =
+      authenticatedUser.role === 'citizen' &&
+      (currentPath === '#/citizen/my-impact' || currentPath.startsWith('#/citizen/my-impact?'));
+
+    // 5. Citizen My Reports Route
     const isMyReportsRoute = 
       currentPath === '#/citizen/my-reports' || 
       currentPath === '#/my-reports' || 
@@ -168,11 +193,31 @@ export const App: React.FC = () => {
           />
         ) : isReportProblemRoute ? (
           <ReportProblemView
+            key={`report-${authenticatedUser.id}`}
+            user={authenticatedUser}
+            onNavigate={handleNavigate}
+          />
+        ) : isCommunityIssuesRoute ? (
+          <CitizenCommunityIssuesView
+            key={`community-${authenticatedUser.id}`}
+            user={authenticatedUser}
+            onNavigate={handleNavigate}
+          />
+        ) : isCitizenAlertsRoute ? (
+          <CitizenAlertsView
+            key={`alerts-${authenticatedUser.id}`}
+            user={authenticatedUser}
+            onNavigate={handleNavigate}
+          />
+        ) : isCitizenMyImpactRoute ? (
+          <CitizenMyImpactView
+            key={`impact-${authenticatedUser.id}`}
             user={authenticatedUser}
             onNavigate={handleNavigate}
           />
         ) : isMyReportsRoute ? (
           <MyReportsView
+            key={`my-reports-${authenticatedUser.id}`}
             user={authenticatedUser}
             onNavigate={handleNavigate}
           />

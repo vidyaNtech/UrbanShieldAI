@@ -45,7 +45,15 @@ import {
   UploadCloud,
   CheckCircle,
   MapPin,
-  AlertCircle
+  AlertCircle,
+  Lightbulb,
+  Bus,
+  Footprints,
+  TrendingDown,
+  Clock,
+  Wrench,
+  CheckCircle2,
+  Megaphone
 } from 'lucide-react';
 
 interface NavIconProps {
@@ -101,7 +109,15 @@ const ICON_MAP: Record<string, React.ComponentType<{ size?: number; className?: 
   UploadCloud,
   CheckCircle,
   MapPin,
-  AlertCircle
+  AlertCircle,
+  Lightbulb,
+  Bus,
+  Footprints,
+  TrendingDown,
+  Clock,
+  Wrench,
+  CheckCircle2,
+  Megaphone
 };
 
 export const NavIcon: React.FC<NavIconProps> = ({ name, size = 18, className = '', style }) => {

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { CitizenOverviewDashboard } from './CitizenOverviewDashboard';
 import { PageHeader } from '../common/PageHeader';
 import { SummaryCard } from '../common/SummaryCard';
 import { StatusBadge } from '../common/StatusBadge';
@@ -21,6 +22,10 @@ export const OverviewDashboardView: React.FC<OverviewDashboardViewProps> = ({
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeFilter, setActiveFilter] = useState('all');
+
+  if (user.role === 'citizen') {
+    return <CitizenOverviewDashboard user={user} onNavigate={onNavigate} />;
+  }
 
   const getRoleDisplayName = (role: UserRole) => {
     switch (role) {

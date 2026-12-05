@@ -32,16 +32,24 @@ export const MyReportsView: React.FC<MyReportsViewProps> = ({ user, onNavigate }
   const [searchQuery, setSearchQuery] = useState('');
   const [storeVersion, setStoreVersion] = useState(0);
 
-  // Subscribe to real-time incident store changes
+  // Reset filters whenever authenticated user changes to prevent stale state
   useEffect(() => {
+    setActiveFilter('all');
+    setSearchQuery('');
+  }, [user.id]);
+
+  // Subscribe to real-time incident store changes and sync any external storage updates
+  useEffect(() => {
+    incidentService.syncFromStorage();
     return incidentService.subscribe(() => {
       setStoreVersion(v => v + 1);
     });
-  }, []);
+  }, [user.id]);
 
-  // Fetch reports for this citizen
+  // Fetch reports belonging strictly to the currently authenticated user's ID
   const userReports = useMemo(() => {
-    return incidentService.getMyReports(user.id);
+    return incidentService.getReportsByUserId(user.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user.id, storeVersion]);
 
   // Filtered reports

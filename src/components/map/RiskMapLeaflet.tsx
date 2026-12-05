@@ -4,6 +4,7 @@ import 'leaflet/dist/leaflet.css';
 import type { UrbanIncident, MapLayerType } from '../../types/incident';
 import { KARNATAKA_STATE_CENTER, KARNATAKA_STATE_ZOOM, KARNATAKA_DISTRICTS } from '../../data/karnatakaDistricts';
 import { getCategoryMeta } from '../../config/incidentCategories';
+import { mapIncidentToCitizenCategory } from '../../config/citizenCategories';
 import { environmentalService } from '../../services/environmentalService';
 import type { DistrictEnvironmentalProfile } from '../../types/environmental';
 import { 
@@ -24,6 +25,7 @@ interface RiskMapLeafletProps {
   focusZoom?: number;
   height?: string;
   onSelectDistrict?: (districtName: string) => void;
+  citizenMode?: boolean;
 }
 
 export const RiskMapLeaflet: React.FC<RiskMapLeafletProps> = ({
@@ -35,7 +37,8 @@ export const RiskMapLeaflet: React.FC<RiskMapLeafletProps> = ({
   focusCoordinates,
   focusZoom,
   height = '580px',
-  onSelectDistrict
+  onSelectDistrict,
+  citizenMode = false
 }) => {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
@@ -298,19 +301,21 @@ export const RiskMapLeaflet: React.FC<RiskMapLeafletProps> = ({
     incidents.forEach(inc => {
       const isSelected = selectedIncident?.id === inc.id;
       const catMeta = getCategoryMeta(inc.category);
+      const citizenCat = citizenMode ? mapIncidentToCitizenCategory(inc) : null;
 
-      // Severity color mapping
+      // In citizenMode, color markers cleanly by Citizen civic category; otherwise by severity
       const severityColor = 
         inc.severity === 'critical' ? '#DC2626' :
         inc.severity === 'high' ? '#EA580C' :
         inc.severity === 'moderate' ? '#D97706' : '#059669';
 
-      const isCritical = inc.severity === 'critical';
+      const markerColor = citizenCat ? citizenCat.color : severityColor;
+      const isCritical = !citizenMode && inc.severity === 'critical';
 
       // Custom HTML Marker using Leaflet DivIcon
       const markerHtml = `
         <div class="custom-risk-marker ${isSelected ? 'selected' : ''} ${isCritical ? 'pulse-critical' : ''}" 
-             style="background-color: ${severityColor}; border-color: ${isSelected ? '#FFFFFF' : severityColor};">
+             style="background-color: ${markerColor}; border-color: ${isSelected ? '#FFFFFF' : markerColor};">
           <div class="marker-inner">
             <span class="marker-dot"></span>
           </div>
@@ -327,17 +332,29 @@ export const RiskMapLeaflet: React.FC<RiskMapLeafletProps> = ({
       const marker = L.marker([inc.latitude, inc.longitude], { icon: customIcon });
 
       // Clean tooltip on hover
-      const tooltipContent = `
-        <div class="marker-tooltip-content">
-          <div class="tooltip-header">
-            <span class="tooltip-badge severity-${inc.severity}">${inc.severity.toUpperCase()}</span>
-            <span class="tooltip-cat">${catMeta.label}</span>
+      const tooltipContent = citizenCat
+        ? `
+          <div class="marker-tooltip-content">
+            <div class="tooltip-header">
+              <span class="tooltip-badge" style="background:${citizenCat.color};color:#FFFFFF;">${citizenCat.shortLabel}</span>
+              <span class="tooltip-cat">${inc.status.replace(/_/g, ' ').toUpperCase()}</span>
+            </div>
+            <div class="tooltip-title">${inc.title}</div>
+            <div class="tooltip-loc">${inc.area}, ${inc.district}</div>
+            <div class="tooltip-footer">Click marker to inspect &amp; view details</div>
           </div>
-          <div class="tooltip-title">${inc.title}</div>
-          <div class="tooltip-loc">${inc.area}, ${inc.district}</div>
-          <div class="tooltip-footer">Citizen Report • Status: <b>${inc.status.replace(/_/g, ' ')}</b> • ${inc.reportCount} reports</div>
-        </div>
-      `;
+        `
+        : `
+          <div class="marker-tooltip-content">
+            <div class="tooltip-header">
+              <span class="tooltip-badge severity-${inc.severity}">${inc.severity.toUpperCase()}</span>
+              <span class="tooltip-cat">${catMeta.label}</span>
+            </div>
+            <div class="tooltip-title">${inc.title}</div>
+            <div class="tooltip-loc">${inc.area}, ${inc.district}</div>
+            <div class="tooltip-footer">Citizen Report • Status: <b>${inc.status.replace(/_/g, ' ')}</b> • ${inc.reportCount} reports</div>
+          </div>
+        `;
 
       marker.bindTooltip(tooltipContent, {
         direction: 'top',
@@ -352,7 +369,7 @@ export const RiskMapLeaflet: React.FC<RiskMapLeafletProps> = ({
 
       markersGroup.addLayer(marker);
     });
-  }, [incidents, selectedIncident, onSelectIncident, mapReady]);
+  }, [incidents, selectedIncident, onSelectIncident, mapReady, citizenMode]);
 
   // 5. Handle external focus coordination (e.g. from search, insight, or district selector)
   useEffect(() => {
